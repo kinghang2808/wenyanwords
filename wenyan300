@@ -1,0 +1,862 @@
+import React, { useMemo, useState, useEffect } from "react";
+
+/**
+ * 文言字詞301｜篇章分類互動小遊戲（Mint x Aqua 漸層版）
+ * 修復與變更：
+ *  - 修正「Expecting Unicode escape sequence \\uXXXX」：改用 String.fromCharCode 產生書名號（U+300A/U+300B），避免 \\u 序列誤解析。
+ *  - 取消自動換題，改為揭示後由「下一題」按鈕手動進行（其他功能保持不變）。
+ *  - QuestionCard 加上防禦式渲染，避免 q 尚未就緒時取屬性報錯。
+ *  - 保留正解字體加大（選項與下方「正解」均放大），其餘不變。
+ *  - 維持：篇章自選、四選一、分數、錯題簿覆核、全庫隨機、Mint×Aqua 背景、按鈕微動畫。
+ */
+
+// —— UI 色彩與按鈕微動畫 ——
+const gradientBg =
+  "bg-[radial-gradient(80%_100%_at_50%_0%,#b9f5e1,transparent_60%),linear-gradient(135deg,#b7f8ff,#c7ffe7)]";
+const cardClass =
+  "rounded-2xl shadow-lg p-5 md:p-6 bg-white/70 backdrop-blur border border-white/60";
+const btn =
+  "px-4 py-2 rounded-2xl shadow transition active:scale-95 select-none border border-white/70 bg-gradient-to-br from-teal-200 to-sky-200 hover:from-teal-100 hover:to-sky-100";
+const btnPrimary =
+  "px-4 py-2 rounded-2xl shadow-lg transition active:scale-95 select-none text-white bg-gradient-to-br from-emerald-500 to-sky-500 hover:from-emerald-400 hover:to-sky-400";
+
+// —— 書名號常數（避免直接寫《》或使用 \\uXXXX 逃逸） ——
+const LBR = String.fromCharCode(0x300A); // 《
+const RBR = String.fromCharCode(0x300B); // 》
+
+// —— 附件文字（唯一資料來源，已匯入；確保以反引號正確閉合） ——
+const rawData = `十二篇範文精選 300字詞
+原文  意思
+《廉頗藺相如列傳》
+1.  拜為上卿，以勇氣聞於諸侯。  拜：授予官職
+2.  欲予秦，秦城恐不可得，徒見欺。  徒：白白地
+3.  欲勿予，即患秦兵之來。  患：擔憂
+4.  臣嘗有罪，竊計亡走燕。【18 PP】  竊：私下
+5.  臣嘗有罪，竊計亡走燕。  亡：逃亡
+6.  臣竊以為甚人勇士，有智謀，宜可使。  宜：合適
+7.  均之二策，寧許以負秦曲。  均：衡量
+8.  均之二策，寧許以負秦曲。  負：承擔
+9.  均之二策，寧許以負秦曲。  曲：理虧
+10.  王必無人，臣願奉璧往使。  必：如果
+11.  相如因持璧卻立倚柱，怒髮上衝冠。  因：於是
+12.  相如因持璧卻立倚柱，怒髮上衝冠。  卻：後退
+13.  秦貪，負其彊，以空言求璧。  負：依仗
+14.  秦貪，負其彊，以空言求璧。  彊：強大
+15.  秦王度之終不可彊奪。  彊：勉強
+16.  臣以為布衣之交尚不相欺，況大國乎？  布衣：平民百姓
+17.  且以一璧以故逆彊秦之驩，不可。  驩：歡心
+18.  嚴大國之威以修敬也。  嚴：尊重
+19.  大王見臣列觀，禮節甚倨。【18 DSE】  倨：傲慢
+20.  大王必欲急臣，臣頭今與璧俱碎於柱矣。【25 DSE】  急：逼迫
+21.  大王必欲急臣，臣頭今與璧俱碎於柱矣。  俱：一起
+22.  秦王恐其破璧，乃辭謝固請。  謝：道歉
+23.  秦王恐其破璧，乃辭謝固請。  固：堅決
+24.  相如度秦王特以詐詳為予趙城，實不可得。  度：估計
+25.  相如度秦王特以詐詳為予趙城，實不可得。  特：只不過
+26.  相如度秦王特以詐詳為予趙城，實不可得。  詳：假裝
+27.  遂許齋五日，舍相如廣成傳。  舍：安置
+28.  決負約不償城。  負：違背
+29.  乃使其從者衣褐，懷其璧，從徑道亡。【19 DSE】  衣：穿上
+30.  乃使其從者衣褐，懷其璧，從徑道亡。  亡：逃亡
+31.  秦自縿公以來二十餘君，未嘗有堅明約束者也。  約束：約定
+32.  臣誠恐見欺於王而負趙。【20 DSE】  誠：確實
+33.  臣誠恐見欺於王而負趙。【20 DSE】  負：辜負
+34.  臣請就湯鑊，惟大王與群臣孰計議之！  就：走近，即接受
+35.  臣請就湯鑊，惟大王與群臣孰計議之！  孰：仔細
+36.  卒廷見相如，畢禮而歸之。  卒：最終
+37.  卒廷見相如，畢禮而歸之。  畢：完結
+38.  廉頗送至境，與王訣曰。  訣：辭別
+39.  王許之，遂與秦王會澠池。  許：應允
+40.  王許之，遂與秦王會澠池。  會：會面
+41.  寡人竊聞趙王好音，請奏瑟。  好：愛好
+42.  趙王竊聞秦王善為秦聲，請奏盆缻。  善：擅長
+43.  左右欲刃相如，相如張目叱之，左右皆靡。  刃：殺死
+44.  左右欲刃相如，相如張目叱之，左右皆靡。  靡：倒退
+45.  於是秦王不懌，為一擊缻。  不懌：不高興
+46.  秦王竟酒，終不加勝於趙。  竟：結束
+47.  且相如素賤人，吾羞，不忍為之下。  素：向來
+48.  且相如素賤人，吾羞，不忍為之下。【18 PP】  賤：地位低
+49.  且相如素賤人，吾羞，不忍為之下。  忍：甘心
+50.  已而，相如出，望見廉頗，相如引車避匿。  已而：不久
+51.  而君畏匿之，恐懼殊甚。  殊：非常
+52.  公之視廉將軍孰與秦王？  孰：誰
+《岳陽樓記》
+58.  慶曆四年春，滕子京謫守巴陵郡。  謫：被降職
+59.  越明年，政通人和，百廢具興。  越：到
+60.  越明年，政通人和，百廢具興。  具：都
+61.  屬予作文以記之。【20 DSE】  屬：囑咐
+62.  銜遠山，吞長江，浩浩湯湯。  銜：含
+63.  此則岳陽樓之大觀也，前人之述備矣。  備：詳盡
+64.  然則北通巫峽，南極瀟湘。  然則：那麼
+65.  然則北通巫峽，南極瀟湘。  極：到達盡頭
+66.  若夫霪雨霏霏，連月不開。  若夫：至於
+67.  若夫霪雨霏霏，連月不開。  開：放晴
+68.  商旅不行，檣傾楫摧。  檣楫：借代船隻
+69.  薄暮冥冥，虎嘯猿啼。  薄：臨近
+70.  薄暮冥冥，虎嘯猿啼。  暮：黃昏
+71.  登斯樓也，則有去國懷鄉。  斯：這
+72.  登斯樓也，則有去國懷鄉。  去：離開
+73.  至若春和景明，波瀾不驚。  至若：至於
+74.  至若春和景明，波瀾不驚。  景：日光
+75.  至若春和景明，波瀾不驚。  驚：驚動
+76.  把酒臨風，其喜洋洋者矣。  把：端起
+77.  予嘗求古仁人之心，或異二者之為，何哉？  嘗：曾經
+78.  居廟堂之高，則憂其民。  廟堂：朝廷
+79.  處江湖之遠，則憂其君。  江湖：民間
+80.  是進亦憂，退亦憂。  進退：升遷、退隱
+81.  噫！微斯人，吾誰與歸！【19 DSE】  微：沒有
+82.  噫！微斯人，吾誰與歸！【19 DSE】  歸：依從
+《唐詩三首》〈山居秋暝〉
+83.  〈山居秋暝〉  暝：黃昏
+84.  隨意春芳歇，王孫自可留。  隨意：任由
+85.  隨意春芳歇，王孫自可留。  歇：消散
+《唐詩三首》〈月下獨酌〉
+86.  暫伴月將影，行樂須及春。  及：趁著
+87.  暫伴月將影，行樂須及春。  將：和
+88.  月既不解飲，影徒隨我身。  不解：不懂
+89.  月既不解飲，影徒隨我身。  徒：只
+90.  暫伴月將影，行樂須及春。  將：和
+91.  永結無情遊，相期邈雲漢。  無情：忘卻世情
+92.  永結無情遊，相期邈雲漢。  期：約定
+93.  永結無情遊，相期邈雲漢。  邈：遙遠
+《唐詩三首》〈登樓〉
+94.  北極朝廷終不改，西山寇盜莫相侵。  莫：不可
+95.  可憐後主還伺廟，日暮聊為《梁甫吟》。  可憐：可悲
+96.  可憐後主還伺廟，日暮聊為《梁甫吟》。  日暮：黃昏
+97.  可憐後主還伺廟，日暮聊為《梁甫吟》。  聊：暫且
+《師說》
+98.  人非生而知之者，孰能無惑？【18 DSE】  孰：誰
+99.  生乎吾前，其聞道也，固先乎吾，吾從而師之。  固：本來
+100.  吾師道也，夫庸知其年之先後生於吾乎？【20 DSE】  庸：豈
+101.  是故無貴無賤，無長無少，道之所存，師之所存也。  是故：因此
+102.  古之聖人，其出人也遠矣，猶且從師而問焉。  出：超越
+103.  今之衆人，其下聖人也亦遠矣，而恥學於師。  下：不及
+104.  是故聖益聖，愚益愚。  益：更加
+105.  彼童子之師，授之書而習其句讀者。  彼：那些
+106.  句讀之不知，惑之不解，或師焉，或不焉。  或：有的
+107.  小學而大遺，吾未見其明也。  遺：遺漏
+108.  巫醫樂師百工之人，君子不齒。  不齒：不屑同列
+109.  聖人無常師。  常：固定
+110.  不拘於時，學於余。  拘：拘泥
+111.  余嘉其能行古道，作師說以貽之。  嘉：嘉許
+112.  余嘉其能行古道，作師說以貽之。  貽：贈送
+《六國論》
+113.  六國破滅，非兵不利，戰不善，弊在賂秦。  兵：兵器
+114.  六國破滅，非兵不利，戰不善，弊在賂秦。  弊：弊病
+115.  或曰︰「六國互喪，率賂秦耶？」  或：有些人
+116.  或曰︰「六國互喪，率賂秦耶？」【24 DSE】  率：全部
+117.  蓋失強援，不能獨完，故曰「弊在賂秦」也。  蓋：實在是
+118.  較秦之所得與戰勝而得者，其實百倍。  其：它的
+119.  較秦之所得與戰勝而得者，其實百倍。  實：實際情況
+120.  諸侯之所亡與戰敗而亡者，其實亦百倍。  亡：失去
+121.  諸侯之所大患，固不在戰矣。【18 DSE】  固：本來
+122.  思厥先袓父，暴霜露，斬荊棘，以有尺寸之地。  厥：他們的
+123.  思厥先袓父，暴霜露，斬荊棘，以有尺寸之地。  暴：冒
+124.  子孫視之不甚惜，舉以予人，如棄草芥。  舉：全部
+125.  子孫視之不甚惜，舉以予人，如棄草芥。  草芥：小草
+126.  然則諸侯之地有限，暴秦之欲無厭。  厭：滿足
+127.  奉之彌繁，侵之愈急。  彌：更加
+128.  齊人未嘗賂秦，終繼五國遷滅。  嘗：曾經
+129.  齊人未嘗賂秦，終繼五國遷滅。  繼：接續
+130.  何哉？與嬴而不助五國也。  與：親附
+131.  燕、趙之君，始有遠略，能守其土，義不賂秦。  始：起初
+132.  是故燕雖小國而後亡，斯用兵之效也。  雖：即使
+133.  是故燕雖小國而後亡，斯用兵之效也。  斯：這
+134.  至丹以荊卿為計，始速禍焉。  始：才
+135.  後秦擊趙者再，李牧連卻之。  再：又一次
+136.  後秦擊趙者再，李牧連卻之。  卻：擊退
+137.  惜其用武而不終也。  終：最後
+138.  且燕、趙處秦革滅殆盡之際，可謂智力孤危  殆：幾乎
+139.  戰敗而亡，誠不得已。  誠：確實
+140.  向使三國各愛其地，齊人勿附於秦。  向使：假使
+141.  則勝負之數，存亡之理，當與秦相較，或未易量。  當：倘若
+142.  並力西嚮，則吾恐秦人食之不得下咽也。  嚮：向
+143.  日削月割，以趨於亡。  趨：走向
+144.  苟以天下之大，而從六國破亡之故事。  苟：如果
+145.  苟以天下之大，而從六國破亡之故事。  故：過去的
+146.  是又在六國下矣！  是：這
+《勸學》
+147.  君子曰：「學不可以已。」  已：停止
+148.  木直中繩，輮以爲輪，其曲中規。【23 DSE】  中：符合
+149.  雖有槁暴，不復挺者，輮使之然也。  槁暴：曬乾
+150.  雖有槁暴，不復挺者，輮使之然也。  然：這樣
+151.  故木受繩則直，金就礪則利。  就：接近
+152.  君子博學而日參省乎己，則知明而行無過矣。  知：智慧
+153.  吾嘗終日而思矣，不如須臾之所學也。【19 DSE】  須臾：片刻
+154.  吾嘗跂而望矣，不如登高之博見也。  跂：踮起腳跟
+155.  順風而呼，聲非加疾也，而聞者彰。  彰：清楚
+156.  假輿馬者，非利足也，而致千里。  假：借助
+157.  假輿馬者，非利足也，而致千里。  利：快速
+158.  假舟楫者，非能水也，而絕江河。  舟楫：船隻
+159.  假舟楫者，非能水也，而絕江河。  水：游泳
+160.  假舟楫者，非能水也，而絕江河。  絕：橫渡
+161.  君子生非異也，善假於物也。  生：本性
+162.  故不積跬步，無以至千里。  跬步：一步
+163.  鍥而舍之，朽木不折。【21 DSE】  舍：放棄
+164.  鍥而不舍，金石可鏤。  鍥、鏤：雕刻
+165.  上食埃土，下飲黃泉，用心一也。  一：專一
+166.  非蛇鱔之穴無可寄託者，用心躁也。  躁：浮躁
+《逍遙遊》
+167.  魏王貽我大瓠之種，我樹之成而實五石。  貽：贈送
+168.  魏王貽我大瓠之種，我樹之成而實五石。【21 DSE】  樹：種植
+169.  以盛水漿，其堅不能自舉也。  以：用來
+170.  非不呺然大也，吾為其無用而掊之。  掊：擊破
+171.  夫子固拙於用大矣！  固：實在
+172.  夫子固拙於用大矣！  拙：笨拙
+173.  宋人有善為不龜手之藥者  善：擅長
+174.  客聞之，請買其方百金。  方：藥方
+175.  今一朝而鬻技百金，請與之。【18 PP】  鬻：賣
+176.  今一朝而鬻技百金，請與之。  與：給予
+177.  客得之，以說吳王。  說：游說
+178.  越有難，吳王使之將。  難：入侵
+179.  越有難，吳王使之將。  將：領兵
+180.  或以封，或不免於洴澼絖，則所用之異也  或：有人
+181.  何不慮以為大樽而浮於江湖。  慮：縛繫
+182.  其大本擁腫而不中繩墨，其小枝卷曲而不中規矩。  中：符合
+183.  立之塗，匠者不顧。  塗：路邊
+184.  今子之言，大而無用，衆所同去也。【22 DSE】  去：離棄
+185.  子獨不見狸狌乎？  獨：難道
+186.  東西跳梁，不辟高下。  辟：避、躲避
+187.  中於機辟，死於罔罟。  機辟：陷阱
+188.  中於機辟，死於罔罟。  罔罟：網羅
+189.  此能為大矣，而不能執鼠。  執：捉
+190.  今子有大樹，患其無用。【18 DSE】  患：擔憂
+191.  何不樹之於無何有之鄉，廣莫之野？  莫：廣大
+192.  不夭斤斧，物無害者。  夭：砍伐
+193.  無所可用，安所困苦哉？  安：怎麼
+《宋詞三首》〈念奴嬌．赤壁懷古〉
+194.  大江東去，浪淘盡、千古風流人物。  淘：洗刷
+195.  談笑間、檣櫓灰飛煙滅。  檣櫓：借代戰艦
+196.  故國神遊，多情應笑我，早生華髮。【24 DSE】  華：花白
+197.  人間如夢，一尊還酹江月。  尊：酒器
+《宋詞三首》〈聲聲慢．秋情〉
+198.  乍暖還寒時候，最難將息。  乍：突然
+199.  乍暖還寒時候，最難將息。  將息：休養
+200.  三杯兩盞淡酒，怎敵他晚來風急！  敵：抵擋
+201.  滿地黃花堆積。憔悴損，如今有誰堪摘？  損：極
+202.  這次第，怎一箇愁字了得！  次第：一連串光景
+《宋詞三首》〈青玉案．元夕〉
+203.  蛾兒雪柳黃金縷，笑語盈盈暗香去。  去：離去
+204.  眾裏尋他千百度。  度：次
+205.  驀然回首，那人卻在、燈火闌珊處。  驀然：突然
+206.  驀然回首，那人卻在、燈火闌珊處。  闌珊：零落
+《論仁．論孝．論君子》
+207.  不仁者，不可以久處約。【22 DSE】  約：窮困
+208.  君子去仁，惡乎成名？  去：拋棄
+209.  仁者安仁  安：安於
+210.  知者利仁  利：利用
+211.  君子去仁，惡乎成名？【23 DSE】  惡乎：怎麼
+212.  不以其道得之，不處也。  道：正當方法
+213.  不以其道得之，不處也。  處：接受
+214.  君子無終食之間違仁，造次必於是，顛沛必於是。  造次：倉猝忙亂
+215.  為仁由己，而由人乎哉？  而：難道
+216.  一日克己復禮，天下歸仁焉。  克：克制
+217.  一日克己復禮，天下歸仁焉。  歸：讚許
+218.  顏淵曰：「回雖不敏，請事斯語矣。」  敏：聰慧
+219.  顏淵曰：「回雖不敏，請事斯語矣。  事：奉行
+220.  樊遲御，子告之。  御：駕車
+221.  今之孝者，是謂能養。  是：只
+222.  今之孝者，是謂能養。  養：供養
+223.  子曰：「事父母幾諫。」  幾：委婉、微言
+224.  子曰：「事父母幾諫。  事：侍奉
+225.  見志不從，又敬不違，勞而不怨。  勞：憂愁
+226.  君子不重，則不威，學則不固。  固：穩固
+227.  主忠信。  主：注重
+228.  過則勿憚改。  憚：害怕
+229.  君子恥其言而過其行。  恥：感到羞恥
+230.  子曰：「內省不疚，夫何憂何懼？」  疚：慚愧
+231.  禮以行之，孫以出之，信以成之。  孫：謙遜
+232.  禮以行之，孫以出之，信以成之。  出：表達
+233.  君子病無能焉，不病人之不己知也。  病：擔憂
+234.  君子求諸己，小人求諸人  求：要求
+《魚我所欲也》
+235.  魚，我所欲也，熊掌，亦我所欲也。  欲：想
+236.  舍魚而取熊掌者也。  舍：捨棄
+237.  所欲有甚於生者，故不為苟得也。  苟得：隨便得到
+238.  死亦我所惡。  惡：憎厭
+239.  所惡有甚於死者，故患有所不辟也。  患：禍患
+240.  所惡有甚於死者，故患有所不辟也。  辟：躲避
+241.  得之則生，弗得則死。  弗：不
+242.  嘑爾而與之。  嘑：大聲呼喝
+243.  嘑爾而與之。  與：給予
+244.  蹴爾而與之。  蹴：踐踏
+245.  萬鍾則不辯禮義而受之。  萬鍾：高官厚祿
+246.  萬鍾則不辯禮義而受之。  辯：分辨
+247.  萬鍾於我何加焉？  加：增益
+248.  為宮室之美、妻妾之奉、所識窮乏者得我與？  識：認識
+249.  為宮室之美、妻妾之奉、所識窮乏者得我與？  得：感激
+250.  為宮室之美、妻妾之奉、所識窮乏者得我與？  與：嗎
+251.  鄉為身死而不受。  鄉：昔日／從前
+252.  是亦不可以已乎？【25 DSE】  已：停止
+《出師表》
+253.  先帝創業未半，而中道崩殂。  殂：死亡
+254.  此誠危急存亡之秋也。  誠：確實
+255.  此誠危急存亡之秋也。  秋：關鍵時刻
+256.  蓋追先帝之殊遇，欲報之於陛下也。  蓋：因為
+257.  宮中府中，俱為一體。  俱：皆
+258.  陟罰臧否，不宜異同。  陟：獎賞
+259.  陟罰臧否，不宜異同。  臧：表揚
+260.  陟罰臧否，不宜異同。【18 PP】  否：貶斥
+261.  若有作奸犯科及為忠善者。  科：法律
+262.  宜付有司，論其刑賞，以昭陛下平明之治。  昭：顯示
+263.  此皆良實，志慮忠純。  慮：心思
+264.  是以先帝簡拔以遺陛下。  簡拔：挑選
+265.  是以先帝簡拔以遺陛下。  遺：留給
+266.  ……此悉貞良死節之臣。【20 DSE】  悉：全部
+267.  必能裨補闕漏，有所廣益。  裨補：彌補
+268.  必能裨補闕漏，有所廣益。  闕：欠缺
+269.  將軍向寵，性行淑均。  淑：善良
+270.  將軍向寵，性行淑均。  均：公正
+271.  是以眾議舉寵為督。  舉：推舉
+272.  臣本布衣，躬耕於南陽。  布衣：平民
+273.  臣本布衣，躬耕於南陽。【19 DSE】  躬：親自
+274.  苟全性命於亂世，不求聞達於諸侯。  苟全：苟且保全
+275.  苟全性命於亂世，不求聞達於諸侯。  聞達：取得名譽地位
+276.  先帝不以臣卑鄙，猥自枉屈。【25 DSE】  卑：身份卑微
+277.  先帝不以臣卑鄙，猥自枉屈。  鄙：見識短淺
+278.  由是感激，遂許先帝以驅馳。  驅馳：奔走效勞
+279.  受命以來，夙夜憂歎，恐託付不效。  夙：清晨
+280.  故五月渡瀘，深入不毛。  不毛：寸草不生
+281.  庶竭駑鈍，攘除奸兇。  庶：希望
+282.  至於斟酌損益，進盡忠言。  斟酌：商討取捨
+283.  若無興德之言，則責攸之、禕、允等之慢。  慢：懈怠
+284.  陛下亦宜自謀，以諮諏善道。  諮諏：徵詢
+285.  今當遠離，臨表涕零，不知所言。  零：流下
+《始得西山宴遊記》
+286.  自余為僇人，居是州，恆惴慄。  恆：經常
+287.  自余為僇人，居是州，恆惴慄。  惴慄：憂恐不安
+288.  其隙也，則施施而行。  隙：空閒時間
+289.  日與其徒上高山，入深林。  徒：同伴
+290.  意有所極，夢亦同趣。  趣：趨向
+291.  始指異之。  始：才
+292.  過湘江，緣染溪，斫榛莽，焚茅茷。  緣：沿
+293.  過湘江，緣染溪，斫榛莽，焚茅茷。  斫：砍伐
+294.  攀援而登，箕踞而遨。  遨：隨意遠望
+295.  攢蹙累積，莫得遁隱。  遁：逃
+296.  心凝形釋，與萬化冥合。  凝：凝聚平靜
+297.  心凝形釋，與萬化冥合。  釋：消散
+298.  悠悠乎與顥氣俱，而莫得其涯。  涯：邊際
+299.  然後知吾嚮之未始遊，遊於是乎始。【23 DSE】  嚮：從前
+300.  故為之文以志。【25 DSE】  志：記錄
+居是州。【24 DSE】  是：這`;
+
+// —— 解析器（容錯跨行的「詞：釋義」與 DSE 標註換行） ——
+function parseDataV2(raw) {
+  if (!raw || typeof raw !== "string") return {};
+  const arr = raw
+    .split(/\n+/)
+    .map((s) => s.replace(/\s+$/g, ""))
+    .filter((s) => s.trim().length > 0);
+
+  const chapters = {};
+  let current = "";
+
+  const chapterRegex = new RegExp(`^${LBR}.+${RBR}`); // 章節行（使用 Unicode 書名號）
+  const entryInline = /^(\d+)\.\s+(.+?)\s+([^\s：]+)：(.+)$/; // 同行：序號/句子/詞：釋義
+  const entryStart = /^(\d+)\.\s*(.+)$/; // 起始行：僅有序號＋句子
+  const termLine = /^([^\s：]+)：(.+)$/; // 後續行：詞：釋義
+
+  for (let i = 0; i < arr.length; i++) {
+    const line = arr[i];
+
+    // 章節標題
+    if (chapterRegex.test(line)) {
+      current = line.replace(/\s+/g, " ").trim();
+      if (!chapters[current]) chapters[current] = [];
+      continue;
+    }
+
+    // 單行完整題目
+    let m = line.match(entryInline);
+    if (m && current) {
+      const [, id, sentence, term, meaning] = m;
+      chapters[current].push({
+        id: Number(id),
+        chapter: current,
+        sentence: sentence.replace(/\s+/g, " ").trim(),
+        term: term.trim(),
+        meaning: meaning.replace(/\s+/g, " ").trim(),
+      });
+      continue;
+    }
+
+    // 跨行題目：先遇到序號＋句子，後面幾行才出現「詞：釋義」
+    m = line.match(entryStart);
+    if (m && current) {
+      const id = Number(m[1]);
+      let sentence = m[2].trim();
+      let j = i + 1;
+      let term = null;
+      let meaning = null;
+
+      // 併入被換行的標註直到遇到「詞：釋義」
+      while (j < arr.length) {
+        const probe = arr[j];
+        if (chapterRegex.test(probe) || /^\d+\./.test(probe)) break; // 新章節/新題
+        const tm = probe.match(termLine);
+        if (tm) {
+          term = tm[1].trim();
+          meaning = tm[2].trim();
+          j++;
+          // 釋義可能續行（不含冒號、也非新章節/新題）
+          while (j < arr.length) {
+            const cont = arr[j];
+            if (chapterRegex.test(cont) || /^\d+\./.test(cont) || termLine.test(cont)) break;
+            meaning += cont.trim();
+            j++;
+          }
+          break;
+        } else {
+          // 還在句子區，把換行合併到句子（例如「【25 \nDSE】」）
+          sentence += " " + probe.trim();
+          j++;
+        }
+      }
+
+      if (term && meaning) {
+        if (!chapters[current]) chapters[current] = [];
+        chapters[current].push({
+          id,
+          chapter: current,
+          sentence: sentence.replace(/\s+/g, " ").trim(),
+          term,
+          meaning: meaning.replace(/\s+/g, " ").trim(),
+        });
+        i = j - 1; // 跳過已處理行
+      }
+      continue;
+    }
+
+    // 特例：某版 PDF 最末行無序號 → 補為第 301 題（若有對應片段）
+    if (line.includes("居是州") && line.includes("是：")) {
+      const lastKey = Object.keys(chapters).pop();
+      const ch = current || lastKey || `${LBR}始得西山宴遊記${RBR}`;
+      if (!chapters[ch]) chapters[ch] = [];
+      const tm = line.match(termLine);
+      chapters[ch].push({
+        id: 301,
+        chapter: ch,
+        sentence: "居是州。",
+        term: tm ? tm[1] : "是",
+        meaning: tm ? tm[2] : "這（見 146）",
+      });
+    }
+  }
+
+  return chapters;
+}
+
+function shuffle(arr) {
+  return arr
+    .map((x) => ({ x, r: Math.random() }))
+    .sort((a, b) => a.r - b.r)
+    .map((o) => o.x);
+}
+
+function pickDistractors(all, correct, n = 3) {
+  const pool = all.filter((x) => x.meaning !== correct.meaning);
+  return shuffle(pool).slice(0, n).map((x) => x.meaning);
+}
+
+// 保證四選項：若單篇題量過少（如《山居秋暝》僅 3 題），
+// 先從該篇取干擾項，再以全庫補足到 n 個，且去重。
+function pickDistractorsSmart(primaryPool, backupPool, correct, n = 3) {
+  const seen = new Set([correct.meaning]);
+  const takeFrom = (list) => {
+    for (const it of shuffle(list)) {
+      if (seen.has(it.meaning)) continue;
+      seen.add(it.meaning);
+      if (seen.size - 1 >= n) break;
+    }
+  };
+  takeFrom(primaryPool);
+  if (seen.size - 1 < n) takeFrom(backupPool);
+  return Array.from(seen).filter((m) => m !== correct.meaning).slice(0, n);
+}
+
+function useLocalStorage(key, initial) {
+  const [state, setState] = useState(() => {
+    try {
+      const saved = localStorage.getItem(key);
+      return saved ? JSON.parse(saved) : initial;
+    } catch {
+      return initial;
+    }
+  });
+  useEffect(() => {
+    try {
+      localStorage.setItem(key, JSON.stringify(state));
+    } catch {}
+  }, [key, state]);
+  return [state, setState];
+}
+
+// —— 工具：去除書名號 ——
+function stripBookBrackets(s) {
+  return String(s || "").replace(new RegExp(`[${LBR}${RBR}]`, "g"), "");
+}
+
+// —— 內建自測 ——
+function runSelfTests(chapters) {
+  // 樣例：跨行解析
+  const sample = `${LBR}測試章${RBR}\n1. 句子甲【25\nDSE】\n詞甲：義甲\n2.  句子乙 詞乙：義乙`;
+  const parsed = parseDataV2(sample);
+  const arr = Object.values(parsed).flat();
+  console.assert(arr.length === 2, `自測：樣例應為 2 題，得到 ${arr.length}`);
+  console.assert(
+    arr[0].sentence.includes("句子甲") && arr[0].meaning.includes("義甲"),
+    "自測：跨行句子與釋義應被正確合併"
+  );
+
+  // 有資料時再做結構檢查與四選項檢驗
+  const all = Object.values(chapters || {}).flat();
+  if (all.length > 0) {
+    console.assert(typeof all[0].id === "number", "自測：題目需含數字 id");
+    console.assert(!!all[0].term && !!all[0].meaning, "自測：題目需含 term/meaning");
+
+    const firstChapterKey = Object.keys(chapters)[0];
+    const items = chapters[firstChapterKey] || [];
+    if (items.length >= 4) {
+      const item = items[0];
+      const options = [item.meaning, ...pickDistractors(items, item, 3)];
+      console.assert(options.length === 4, "自測：選項應為四個");
+      console.assert(options.includes(item.meaning), "自測：選項需包含正解");
+    }
+  }
+}
+
+export default function App() {
+  const chapters = useMemo(() => parseDataV2(rawData), []);
+  useEffect(() => runSelfTests(chapters), [chapters]);
+
+  const chapterList = useMemo(
+    () => Object.keys(chapters).filter((k) => k.startsWith(LBR)),
+    [chapters]
+  );
+  const allItems = useMemo(() => Object.values(chapters).flat(), [chapters]);
+  const totalCount = allItems.length;
+
+  const [mode, setMode] = useState("menu"); // menu | quiz | result
+  const [currentChapter, setCurrentChapter] = useState(null);
+  const [questions, setQuestions] = useState([]);
+  const [qIndex, setQIndex] = useState(0);
+  const [score, setScore] = useState(0);
+  const [wrongBook, setWrongBook] = useLocalStorage("wenyan_wrongbook_v1", []);
+  const [history, setHistory] = useLocalStorage("wenyan_score_history_v1", []);
+  const [reveal, setReveal] = useState(false);
+  const [selected, setSelected] = useState(null);
+  const [mixedCount, setMixedCount] = useState(20);
+  const [startedAt, setStartedAt] = useState(null);
+
+  // —— 啟動某篇章測驗 ——
+  const startChapter = (ch) => {
+    const items = chapters[ch] || [];
+    if (!items.length) return;
+    const backupAll = allItems.length ? allItems : items;
+    const primaryPool = items.length >= 4 ? items : items; // 仍以本篇為主
+    const qs = shuffle(items).map((item) => {
+      const distract = pickDistractorsSmart(primaryPool, backupAll, item, 3);
+      const options = shuffle([item.meaning, ...distract]);
+      return { ...item, options };
+    });
+    setCurrentChapter(ch);
+    setQuestions(qs);
+    setQIndex(0);
+    setScore(0);
+    setReveal(false);
+    setSelected(null);
+    setStartedAt(Date.now());
+    setMode("quiz");
+  };
+
+  // —— 全庫隨機模式（跨篇章） ——
+  const startMixed = () => {
+    if (!allItems.length) return;
+    const n = Math.min(Math.max(10, mixedCount | 0), 100);
+    const pool = shuffle(allItems).slice(0, n);
+    const qs = pool.map((item) => {
+      const inChapter = chapters[item.chapter] || allItems;
+      const source = inChapter.length >= 4 ? inChapter : allItems;
+      const distract = pickDistractorsSmart(source, allItems, item, 3);
+      const options = shuffle([item.meaning, ...distract]);
+      return { ...item, options };
+    });
+    setCurrentChapter("【全庫隨機練習】");
+    setQuestions(qs);
+    setQIndex(0);
+    setScore(0);
+    setReveal(false);
+    setSelected(null);
+    setStartedAt(Date.now());
+    setMode("quiz");
+  };
+
+  // —— 選擇答案（即時回饋；不自動換題） ——
+  const choose = (choice) => {
+    if (reveal) return; // 防重複點擊
+    const q = questions[qIndex];
+    const correct = choice === q.meaning;
+    setSelected(choice);
+    setReveal(true);
+    if (correct) setScore((s) => s + 1);
+    else
+      setWrongBook((wb) => {
+        const exists = wb.some((e) => e.id === q.id);
+        if (exists) return wb;
+        return [
+          ...wb,
+          { id: q.id, chapter: q.chapter, sentence: q.sentence, term: q.term, meaning: q.meaning },
+        ];
+      });
+  };
+
+  const nextQuestion = () => {
+    if (qIndex + 1 < questions.length) {
+      setQIndex((i) => i + 1);
+      setReveal(false);
+      setSelected(null);
+    } else {
+      // 完成測驗 → 紀錄歷史
+      if (startedAt) {
+        const durationSec = Math.max(1, Math.round((Date.now() - startedAt) / 1000));
+        const pct = Math.round((score / (questions.length || 1)) * 100);
+        setHistory((h) => [
+          { t: new Date().toISOString(), chapter: currentChapter, score, total: questions.length, pct, dur: durationSec },
+          ...h,
+        ].slice(0, 20));
+      }
+      setMode("result");
+    }
+  };
+
+  const pct = useMemo(() => {
+    if (!questions.length) return 0;
+    return Math.round((score / questions.length) * 100);
+  }, [score, questions]);
+
+  const clearWrong = () => setWrongBook([]);
+
+  // —— UI ——
+  return (
+    <div className={`min-h-screen ${gradientBg} text-gray-800`}>
+      <div className="max-w-5xl mx-auto px-4 py-8 md:py-12">
+        <header className="mb-6 md:mb-10">
+          <h1 className="text-2xl md:text-4xl font-extrabold tracking-tight text-emerald-900 drop-shadow-sm">
+            文言字詞301｜篇章分類互動小遊戲
+          </h1>
+          <p className="mt-2 text-sm md:text-base text-emerald-800/80">
+            資料完全取自附件；支持篇章自選、四選一測驗、分數統計、錯題簿覆核。
+          </p>
+        </header>
+
+        {mode === "menu" && (
+          <>
+            {/* 第一排：全庫統計、最近成績、錯題簿 */}
+            <div className="grid md:grid-cols-3 gap-4">
+              {/* 全庫統計 / 混合模式 */}
+              <div className={cardClass}>
+                <div className="font-semibold mb-1">全庫統計</div>
+                <div className="text-sm opacity-80 mb-3">目前總題數：{totalCount}（含所有篇章）</div>
+                <div className="flex items-center gap-2 mb-3">
+                  <span className="text-sm">全庫隨機題數：</span>
+                  <input
+                    type="number"
+                    min={10}
+                    max={100}
+                    value={mixedCount}
+                    onChange={(e) => setMixedCount(Number(e.target.value))}
+                    className="w-20 px-2 py-1 rounded-xl border border-emerald-200 bg-white/80"
+                  />
+                </div>
+                <button className={`${btnPrimary} disabled:opacity-50`} onClick={startMixed} disabled={!allItems.length}>
+                  開始全庫隨機
+                </button>
+              </div>
+
+              {/* 成績歷史 */}
+              <div className={cardClass}>
+                <div className="font-semibold mb-2">最近成績</div>
+                {history.length === 0 ? (
+                  <div className="text-sm opacity-70">尚無紀錄</div>
+                ) : (
+                  <ul className="text-sm space-y-1 max-h-44 overflow-auto pr-1">
+                    {history.slice(0, 6).map((r, idx) => (
+                      <li key={idx} className="flex justify-between items-center">
+                        <span className="truncate mr-2">{stripBookBrackets(r.chapter || "")} </span>
+                        <span className="opacity-80">{r.score}/{r.total}（{r.pct}%）·{r.dur}s</span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+
+              {/* 錯題簿 */}
+              <div className={cardClass}>
+                <div className="font-semibold mb-2">錯題簿</div>
+                <div className="text-sm mb-2">目前收錄：{wrongBook.length} 題</div>
+                <div className="flex gap-2">
+                  <button className={`${btnPrimary} disabled:opacity-50`} onClick={() => {
+                    if (!wrongBook.length) return;
+                    // 開始覆核
+                    const all = Object.values(chapters).flat();
+                    const qs = shuffle(wrongBook).map((item) => {
+                      const inChapter = chapters[item.chapter] || [];
+                      const pool = inChapter.length >= 4 ? inChapter : allItems;
+                      const distract = pickDistractorsSmart(pool, allItems, item, 3);
+                      const options = shuffle([item.meaning, ...distract]);
+                      return { ...item, options };
+                    });
+                    setCurrentChapter("【錯題簿覆核】");
+                    setQuestions(qs);
+                    setQIndex(0);
+                    setScore(0);
+                    setReveal(false);
+                    setSelected(null);
+                    setMode("quiz");
+                  }} disabled={!wrongBook.length}>
+                    覆核練習
+                  </button>
+                  <button className={btn} onClick={clearWrong}>清空</button>
+                </div>
+              </div>
+            </div>
+
+            {/* 第二排：篇章列表 */}
+            <div className="grid md:grid-cols-3 gap-4 mt-4">
+              {chapterList.length === 0 && (
+                <div className={`${cardClass} md:col-span-3`}>
+                  <div className="text-sm opacity-80">尚未讀到任何篇章。請確認附件文字（rawData）已正確載入。</div>
+                </div>
+              )}
+              {chapterList.map((ch) => (
+                <div key={ch} className={cardClass}>
+                  <div className="font-semibold mb-2">{stripBookBrackets(ch)}</div>
+                  <div className="text-sm mb-4 opacity-80">題數：{chapters[ch].length}｜可自由選擇此篇章開始作答</div>
+                  <button className={btnPrimary} onClick={() => startChapter(ch)}>開始作答</button>
+                </div>
+              ))}
+            </div>
+          </>
+        )}
+
+        {mode === "quiz" && (
+          <div className={cardClass}>
+            <div className="flex items-center justify-between mb-4">
+              <div className="font-semibold">
+                {stripBookBrackets(currentChapter || "")}（{qIndex + 1}/{questions.length}）
+              </div>
+              <div className="text-sm opacity-80">分數：{score}</div>
+            </div>
+
+            {questions[qIndex] ? (
+              <QuestionCard q={questions[qIndex]} onChoose={choose} reveal={reveal} selected={selected} />
+            ) : (
+              <div className="text-sm opacity-70">題目載入中…</div>
+            )}
+
+            <div className="mt-4 flex gap-2 items-center">
+              <button className={btn} onClick={() => setMode("menu")}>返回主選單</button>
+              <button className={`${btnPrimary} disabled:opacity-50`} onClick={() => nextQuestion()} disabled={!reveal}>下一題</button>
+            </div>
+          </div>
+        )}
+
+        {mode === "result" && (
+          <div className={cardClass}>
+            <h2 className="text-xl font-bold mb-2">本篇完成！</h2>
+            <p className="mb-4">成績：<span className="font-semibold">{score}</span> / {questions.length}（成功比率 {pct}%）</p>
+            <div className="flex flex-wrap gap-2">
+              <button className={btnPrimary} onClick={() => setMode("menu")}>選擇另一篇章</button>
+              <button className={`${btn} disabled:opacity-50`} disabled={!wrongBook.length} onClick={() => {
+                if (!wrongBook.length) return;
+                const all = Object.values(chapters).flat();
+                const qs = shuffle(wrongBook).map((item) => {
+                  const inChapter = chapters[item.chapter] || [];
+                  const pool = inChapter.length >= 4 ? inChapter : all;
+                  const distract = pickDistractors(pool, item, 3);
+                  const options = shuffle([item.meaning, ...distract]);
+                  return { ...item, options };
+                });
+                setCurrentChapter("【錯題簿覆核】");
+                setQuestions(qs);
+                setQIndex(0);
+                setScore(0);
+                setReveal(false);
+                setSelected(null);
+                setMode("quiz");
+              }}>立即覆核錯題</button>
+            </div>
+          </div>
+        )}
+
+        <footer className="mt-10 text-xs text-emerald-900/70">
+          版面：薄荷綠＋淺水藍漸層｜按鈕點擊含微動畫（縮放/漸變）｜資料來源：附件 PDF（十二篇精讀文言字詞）。
+        </footer>
+      </div>
+    </div>
+  );
+}
+
+function safeRegexEscape(s) {
+  return String(s || "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function QuestionCard({ q, onChoose, reveal, selected }) {
+  // 防禦：q 未就緒顯示占位
+  if (!q) {
+    return (
+      <div>
+        <div className="mb-3 text-sm text-emerald-900/80">題目載入中…</div>
+        <div className="mb-5 h-14 rounded bg-emerald-50/60 animate-pulse" />
+      </div>
+    );
+  }
+
+  // 題目呈現：原文語境 + 指定字詞，問「此字/詞之義為何？」
+  const highlighted = useMemo(() => {
+    const re = new RegExp(`(${safeRegexEscape(q.term)})`, "g");
+    return q.sentence.replace(
+      re,
+      '<mark class="bg-yellow-200 rounded px-1">$1</mark>'
+    );
+  }, [q.term, q.sentence]);
+
+  return (
+    <div>
+      <div className="mb-3 text-sm text-emerald-900/80">
+        請依原文語境，選出<strong>「{q.term}」</strong>的正確意思：
+      </div>
+      <div className="mb-5 text-lg leading-relaxed" dangerouslySetInnerHTML={{ __html: highlighted }} />
+
+      <div className="grid md:grid-cols-2 gap-3">
+        {q.options.map((opt, idx) => (
+          <button
+            key={idx}
+            onClick={() => onChoose(opt)}
+            className={`${btn} text-left w-full py-3 group ${
+              reveal
+                ? opt === q.meaning
+                  ? "ring-2 ring-emerald-400 bg-emerald-50"
+                  : selected === opt
+                  ? "ring-2 ring-rose-300 bg-rose-50"
+                  : "opacity-70"
+                : ""
+            }`}
+            disabled={reveal}
+          >
+            <span className={`inline-block transition-transform group-active:scale-95 ${reveal && opt === q.meaning ? "text-2xl font-extrabold" : ""}`}>
+              {String.fromCharCode(65 + idx)}．{opt}
+            </span>
+          </button>
+        ))}
+      </div>
+
+      {reveal && (
+        <div className="mt-3 text-emerald-900/80 text-sm">
+          正解：<span className="font-semibold text-2xl">{q.meaning}</span>
+        </div>
+      )}
+      <div className="mt-4 text-xs opacity-70">篇章：{stripBookBrackets(q.chapter)}｜題號：{q.id}</div>
+    </div>
+  );
+}
